@@ -4,41 +4,208 @@
 
 #include "gui/window.h"
 #include "extern/qvtk/QVTKOpenGLNativeWidget.h"
+#include "io/load.h"
 
 #include <vtkRenderer.h>
 #include <vtkGenericOpenGLRenderWindow.h>
+#include <vtkPolyDataMapper.h>
+#include <vtkActor.h>
+#include <vtkCamera.h>
+#include <vtkPolyData.h>
+#include <vtkSTLWriter.h>
+#include <vtkOBJWriter.h>
+#include <vtkPLYWriter.h>
+#include <vtkPolyDataWriter.h>
+#include <vtkRenderWindowInteractor.h>
+#include <vtkInteractorStyleTrackballCamera.h>
+#include <vtkCommand.h>
+#include <vtkAxesActor.h>
+#include <vtkOrientationMarkerWidget.h>
+#include <vtkTextProperty.h>
+#include <vtkCaptionActor2D.h>
 
-#include <QDockWidget>
-#include <QVBoxLayout>
 #include <QApplication>
-#include <QPushButton>
 #include <QMenuBar>
 #include <QFileDialog>
 #include <QStatusBar>
+#include <QFont>
+#include <QFrame>
+#include <QFileInfo>
+#include <QListWidget>
+#include <QSplitter>
+#include <QKeyEvent>
+#include <QEvent>
+#include <QSettings>
+#include <QAction>
+#include <QMenu>
+#include <QLabel>
+#include <QPushButton>
+#include <QMouseEvent>
+#include <QWheelEvent>
 
 namespace Amazing
 {
-    namespace
+    // 自定义交互器样式类，用于处理坐标轴点击事件
+    class CustomInteractorStyle : public vtkInteractorStyleTrackballCamera
     {
-
-
-
-    }
-
-
+    public:
+        static CustomInteractorStyle* New();
+        vtkTypeMacro(CustomInteractorStyle, vtkInteractorStyleTrackballCamera);
+        
+        void SetParentWindow(Window* window) { m_parent_window = window; }
+        
+    protected:
+        CustomInteractorStyle() : m_parent_window(nullptr) {}
+        
+        void OnLeftButtonDown() override
+        {
+            // 获取鼠标位置
+            int* click_pos = this->GetInteractor()->GetEventPosition();
+            
+            // 检查是否点击了坐标轴
+            if (this->m_parent_window)
+            {
+                // 获取渲染器的大小
+                int* size = this->GetInteractor()->GetRenderWindow()->GetSize();
+                
+                // 计算方向标记窗口部件的位置（右上角）
+                int marker_width = static_cast<int>(size[0] * 0.15);  // 15% of window width
+                int marker_height = static_cast<int>(size[1] * 0.15);  // 15% of window height
+                
+                // 检查点击是否在方向标记窗口部件的区域内
+                if (click_pos[0] >= size[0] - marker_width && click_pos[1] >= size[1] - marker_height)
+                {
+                    // 计算在标记窗口内的相对位置
+                    int rel_x = click_pos[0] - (size[0] - marker_width);
+                    int rel_y = click_pos[1] - (size[1] - marker_height);
+                    
+                    // 计算坐标轴的区域
+                    int axis_region = marker_width / 3;
+                    
+                    // 确定点击的是哪个轴
+                    if (rel_x < axis_region && rel_y < axis_region)
+                    {
+                        // 点击了X轴
+                        this->m_parent_window->SetCameraToAxis(1, 0, 0);
+                        return;
+                    }
+                    else if (rel_x >= axis_region && rel_x < 2 * axis_region && rel_y < axis_region)
+                    {
+                        // 点击了Y轴
+                        this->m_parent_window->SetCameraToAxis(0, 1, 0);
+                        return;
+                    }
+                    else if (rel_x >= 2 * axis_region && rel_y < axis_region)
+                    {
+                        // 点击了Z轴
+                        this->m_parent_window->SetCameraToAxis(0, 0, 1);
+                        return;
+                    }
+                }
+            }
+            
+            // 如果没有点击坐标轴，调用基类的方法
+            vtkInteractorStyleTrackballCamera::OnLeftButtonDown();
+        }
+        
+        // 重写其他鼠标事件方法，确保默认功能正常
+        void OnLeftButtonUp() override
+        {
+            vtkInteractorStyleTrackballCamera::OnLeftButtonUp();
+        }
+        
+        void OnRightButtonDown() override
+        {
+            vtkInteractorStyleTrackballCamera::OnRightButtonDown();
+        }
+        
+        void OnRightButtonUp() override
+        {
+            vtkInteractorStyleTrackballCamera::OnRightButtonUp();
+        }
+        
+        void OnMiddleButtonDown() override
+        {
+            vtkInteractorStyleTrackballCamera::OnMiddleButtonDown();
+        }
+        
+        void OnMiddleButtonUp() override
+        {
+            vtkInteractorStyleTrackballCamera::OnMiddleButtonUp();
+        }
+        
+        void OnMouseMove() override
+        {
+            vtkInteractorStyleTrackballCamera::OnMouseMove();
+        }
+        
+        void OnMouseWheelForward() override
+        {
+            vtkInteractorStyleTrackballCamera::OnMouseWheelForward();
+        }
+        
+        void OnMouseWheelBackward() override
+        {
+            vtkInteractorStyleTrackballCamera::OnMouseWheelBackward();
+        }
+        
+    private:
+        Window* m_parent_window;
+    };
+    
+    vtkStandardNewMacro(CustomInteractorStyle);
+    
     Window::Window(QWidget* parent) : QMainWindow(parent)
     {
         setWindowTitle("Shower");
-        resize(960, 540);
+        resize(1200, 600);
 
         m_qvtk_widget = new QVTKOpenGLNativeWidget(this);
-        setCentralWidget(m_qvtk_widget);
+
+        // 初始化成员变量
+        m_sidebar_widget = nullptr;
+        m_model_list_widget = nullptr;
+        m_model_info_label = nullptr;
+        m_toggle_visibility_button = nullptr;
+        m_delete_model_button = nullptr;
+        m_current_model_index = -1;
+        m_show_sidebar_action = nullptr;
+
+        // 从配置文件读取上次打开和导出的目录
+        QSettings settings("Amazing", "Shower");
+        m_last_open_directory = settings.value("lastOpenDirectory", QDir::homePath()).toString();
+        m_last_export_directory = settings.value("lastExportDirectory", QDir::homePath()).toString();
 
         setup_file_menu();
+        setup_view_menu();
         setup_vtk();
+        setup_sidebar();
     }
 
-    Window::~Window() {}
+    Window::~Window() 
+    {
+        // 保存配置信息
+        QSettings settings("Amazing", "Shower");
+        settings.setValue("lastOpenDirectory", m_last_open_directory);
+        settings.setValue("lastExportDirectory", m_last_export_directory);
+    }
+
+    void Window::setup_view_menu()
+    {
+        // 创建View菜单
+        QMenu* view_menu = menuBar()->addMenu("View");
+        
+        // 创建显示/隐藏侧边栏的动作
+        m_show_sidebar_action = new QAction("Show Model Info");
+        m_show_sidebar_action->setCheckable(true);
+        m_show_sidebar_action->setChecked(true);
+        m_show_sidebar_action->setStatusTip("Toggle model information sidebar");
+        connect(m_show_sidebar_action, &QAction::triggered, this, &Window::toggle_sidebar_visibility);
+        
+        view_menu->addAction(m_show_sidebar_action);
+    }
+
+
 
     void Window::setup_vtk()
     {
@@ -46,14 +213,563 @@ namespace Amazing
         m_render_window = vtkSmartPointer<vtkGenericOpenGLRenderWindow>::New();
         m_render_window->AddRenderer(m_renderer);
         m_qvtk_widget->setRenderWindow(m_render_window);
+        
+        // 设置背景颜色为灰色
+        m_renderer->SetBackground(0.2, 0.2, 0.2);
+        
+        // 启用Qt事件过滤器来处理键盘和鼠标事件
+        m_qvtk_widget->installEventFilter(this);
+        
+        // 设置默认相机位置
+        vtkCamera* camera = m_renderer->GetActiveCamera();
+        camera->SetPosition(10, 10, 10);  // 设置相机位置
+        camera->SetFocalPoint(0, 0, 0);   // 设置相机焦点
+        camera->SetViewUp(0, 1, 0);       // 设置相机上方向
+        
+        // 创建笛卡尔坐标轴
+        m_axes_actor = vtkSmartPointer<vtkAxesActor>::New();
+        m_axes_actor->SetTotalLength(1.0, 1.0, 1.0);  // 设置坐标轴总长度
+        m_axes_actor->SetShaftTypeToCylinder();  // 设置轴类型为圆柱体
+        m_axes_actor->SetCylinderRadius(0.05);  // 设置圆柱体半径
+        m_axes_actor->SetConeRadius(0.1);  // 设置圆锥体半径
+        m_axes_actor->SetConeResolution(20);  // 设置圆锥体分辨率
+        m_axes_actor->SetAxisLabels(1);  // 显示轴标签
+        
+        // 设置轴标签文本属性
+        vtkTextProperty* text_prop = m_axes_actor->GetXAxisCaptionActor2D()->GetCaptionTextProperty();
+        text_prop->SetFontFamilyToArial();
+        text_prop->SetFontSize(12);
+        text_prop->SetBold(1);
+        text_prop->SetColor(1.0, 1.0, 1.0);
+        
+        // 创建方向标记窗口部件
+        m_orientation_widget = vtkSmartPointer<vtkOrientationMarkerWidget>::New();
+        m_orientation_widget->SetOrientationMarker(m_axes_actor);
+        m_orientation_widget->SetInteractor(m_qvtk_widget->interactor());
+        m_orientation_widget->SetViewport(0.85, 0.85, 1.0, 1.0);  // 设置在右上角
+        m_orientation_widget->SetEnabled(1);
+        m_orientation_widget->InteractiveOn();  // 启用交互功能
+        
+        // 设置自定义交互器样式
+        vtkSmartPointer<CustomInteractorStyle> interactor_style = vtkSmartPointer<CustomInteractorStyle>::New();
+        interactor_style->SetParentWindow(this);
+        m_qvtk_widget->interactor()->SetInteractorStyle(interactor_style);
+        
+        // 创建操作说明标签
+        m_operation_label = new QLabel(m_qvtk_widget);
+        m_operation_label->setText(
+            "操作说明：\n" 
+            "鼠标左键：旋转视图\n" 
+            "鼠标右键：平移视图\n" 
+            "鼠标滚轮：缩放视图\n" 
+            "R/r：重置相机\n" 
+            "C/c：切换投影模式\n" 
+            "W/S：上下旋转\n" 
+            "A/D：左右旋转\n" 
+            "Z/X：放大/缩小"
+        );
+        
+        // 设置标签样式
+        m_operation_label->setStyleSheet(
+            "QLabel { "
+            "    background-color: rgba(0, 0, 0, 0.7); "
+            "    color: white; "
+            "    font-size: 10px; "
+            "    padding: 5px; "
+            "    border-radius: 3px; "
+            "}"
+        );
+        
+        // 设置标签位置在右下角
+        m_operation_label->move(
+            m_qvtk_widget->width() - m_operation_label->width() - 10, 
+            m_qvtk_widget->height() - m_operation_label->height() - 10
+        );
+        m_operation_label->setVisible(true);
+        
+        // 创建当前操作标签
+        m_current_operation_label = new QLabel(m_qvtk_widget);
+        m_current_operation_label->setText("当前操作：无");
+        
+        // 设置标签样式
+        m_current_operation_label->setStyleSheet(
+            "QLabel { "
+            "    background-color: rgba(0, 0, 0, 0.7); "
+            "    color: white; "
+            "    font-size: 10px; "
+            "    padding: 5px; "
+            "    border-radius: 3px; "
+            "}"
+        );
+        
+        // 设置标签位置在左下角
+        m_current_operation_label->move(10, m_qvtk_widget->height() - m_current_operation_label->height() - 10);
+        m_current_operation_label->setVisible(true);
+        
+        // 渲染窗口
+        m_render_window->Render();
+    }
+    
+    bool Window::eventFilter(QObject* obj, QEvent* event)
+    {
+        if (obj == m_qvtk_widget)
+        {
+            // 处理键盘事件
+            if (event->type() == QEvent::KeyPress)
+            {
+                QKeyEvent* key_event = dynamic_cast<QKeyEvent*>(event);
+                if (!key_event) return false;
+                vtkCamera* camera = m_renderer->GetActiveCamera();
+                
+                switch (key_event->key())
+                {
+                    case Qt::Key_R:
+                        // 重置相机
+                        m_current_operation_label->setText("当前操作：重置相机");
+                        m_renderer->ResetCamera();
+                        camera->Zoom(0.8);
+                        m_render_window->Render();
+                        statusBar()->showMessage("Camera reset");
+                        return true;
+                    case Qt::Key_C:
+                        // 切换投影模式
+                        m_current_operation_label->setText("当前操作：切换投影模式");
+                        camera->SetParallelProjection(!camera->GetParallelProjection());
+                        m_render_window->Render();
+                        statusBar()->showMessage("Projection mode changed");
+                        return true;
+                    case Qt::Key_W:
+                        // 旋转相机向上
+                        m_current_operation_label->setText("当前操作：向上旋转");
+                        camera->Azimuth(10);
+                        m_render_window->Render();
+                        return true;
+                    case Qt::Key_S:
+                        // 旋转相机向下
+                        m_current_operation_label->setText("当前操作：向下旋转");
+                        camera->Azimuth(-10);
+                        m_render_window->Render();
+                        return true;
+                    case Qt::Key_A:
+                        // 旋转相机向左
+                        m_current_operation_label->setText("当前操作：向左旋转");
+                        camera->Elevation(10);
+                        m_render_window->Render();
+                        return true;
+                    case Qt::Key_D:
+                        // 旋转相机向右
+                        m_current_operation_label->setText("当前操作：向右旋转");
+                        camera->Elevation(-10);
+                        m_render_window->Render();
+                        return true;
+                    case Qt::Key_Z:
+                        // 放大
+                        m_current_operation_label->setText("当前操作：放大视图");
+                        camera->Zoom(1.2);
+                        m_render_window->Render();
+                        return true;
+                    case Qt::Key_X:
+                        // 缩小
+                        m_current_operation_label->setText("当前操作：缩小视图");
+                        camera->Zoom(0.8);
+                        m_render_window->Render();
+                        return true;
+                    default:
+                        m_current_operation_label->setText("当前操作：无");
+                        break;
+                }
+            }
+            
+            // 处理鼠标按下事件
+            else if (event->type() == QEvent::MouseButtonPress)
+            {
+                QMouseEvent* mouse_event = dynamic_cast<QMouseEvent*>(event);
+                if (!mouse_event) return false;
+                
+                if (mouse_event->button() == Qt::LeftButton)
+                {
+                    m_current_operation_label->setText("当前操作：旋转视图");
+                }
+                else if (mouse_event->button() == Qt::RightButton)
+                {
+                    m_current_operation_label->setText("当前操作：平移视图");
+                }
+                return true;
+            }
+            
+            // 处理鼠标释放事件
+            else if (event->type() == QEvent::MouseButtonRelease)
+            {
+                m_current_operation_label->setText("当前操作：无");
+                return true;
+            }
+            
+            // 处理鼠标移动事件
+            else if (event->type() == QEvent::MouseMove)
+            {
+                update_operation_label_position();
+                update_current_operation_label_position();
+            }
+            // 处理滚轮事件
+            else if (event->type() == QEvent::Wheel)
+            {
+                QWheelEvent* wheel_event = dynamic_cast<QWheelEvent*>(event);
+                if (!wheel_event) return false;
+                
+                vtkCamera* camera = m_renderer->GetActiveCamera();
+                double zoom_factor = wheel_event->angleDelta().y() > 0 ? 1.1 : 0.9;
+                if (zoom_factor > 1.0)
+                {
+                    m_current_operation_label->setText("当前操作：放大视图");
+                }
+                else
+                {
+                    m_current_operation_label->setText("当前操作：缩小视图");
+                }
+                camera->Zoom(zoom_factor);
+                m_render_window->Render();
+                return true;
+            }
+            // 处理窗口大小变化事件
+            else if (event->type() == QEvent::Resize)
+            {
+                update_operation_label_position();
+                update_current_operation_label_position();
+            }
+        }
+        
+        // 调用基类的事件过滤器
+        return QMainWindow::eventFilter(obj, event);
+    }
+    
+    void Window::update_operation_label_position()
+    {
+        // 更新操作说明标签的位置，使其始终在右下角
+        if (m_operation_label && m_qvtk_widget->isVisible())
+        {
+            m_operation_label->move(
+                m_qvtk_widget->width() - m_operation_label->width() - 10, 
+                m_qvtk_widget->height() - m_operation_label->height() - 10
+            );
+        }
+    }
+    
+    void Window::update_current_operation_label_position()
+    {
+        // 更新当前操作标签的位置，使其始终在左下角
+        if (m_current_operation_label && m_qvtk_widget->isVisible())
+        {
+            m_current_operation_label->move(
+                10, 
+                m_qvtk_widget->height() - m_current_operation_label->height() - 10
+            );
+        }
+    }
+    
+    void Window::SetCameraToAxis(double x, double y, double z)
+    {
+        // 设置相机位置以从指定的轴方向查看模型
+        vtkCamera* camera = m_renderer->GetActiveCamera();
+        
+        // 根据指定的轴方向设置相机位置
+        double distance = 10.0;  // 相机与焦点的距离
+        camera->SetPosition(x * distance, y * distance, z * distance);
+        camera->SetFocalPoint(0, 0, 0);  // 焦点保持在原点
+        
+        // 设置相机上方向，确保视图正确
+        if (x == 1.0)  // X轴正方向
+        {
+            camera->SetViewUp(0, 0, 1);
+            m_current_operation_label->setText("当前操作：X轴视图");
+        }
+        else if (x == -1.0)  // X轴负方向
+        {
+            camera->SetViewUp(0, 0, -1);
+            m_current_operation_label->setText("当前操作：X轴视图");
+        }
+        else if (y == 1.0)  // Y轴正方向
+        {
+            camera->SetViewUp(0, 0, 1);
+            m_current_operation_label->setText("当前操作：Y轴视图");
+        }
+        else if (y == -1.0)  // Y轴负方向
+        {
+            camera->SetViewUp(0, 0, -1);
+            m_current_operation_label->setText("当前操作：Y轴视图");
+        }
+        else if (z == 1.0)  // Z轴正方向
+        {
+            camera->SetViewUp(0, 1, 0);
+            m_current_operation_label->setText("当前操作：Z轴视图");
+        }
+        else if (z == -1.0)  // Z轴负方向
+        {
+            camera->SetViewUp(0, -1, 0);
+            m_current_operation_label->setText("当前操作：Z轴视图");
+        }
+        
+        // 更新渲染
+        m_render_window->Render();
+    }
+
+    void Window::toggle_sidebar_visibility()
+    {
+        if (m_sidebar_widget && m_show_sidebar_action)
+        {
+            bool visible = m_show_sidebar_action->isChecked();
+            m_sidebar_widget->setVisible(visible);
+            
+            // 调整splitter大小以适应边栏的显示/隐藏
+            if (m_splitter)
+            {
+                QList<int> sizes = m_splitter->sizes();
+                int total_width = sizes[0] + sizes[1];
+                
+                if (visible)
+                {
+                    // 如果要显示边栏，设置其宽度为最小宽度或上次的宽度
+                    int sidebar_width = m_sidebar_widget->minimumWidth();
+                    sizes[0] = sidebar_width;
+                    sizes[1] = total_width - sidebar_width;
+                }
+                else
+                {
+                    // 如果要隐藏边栏，将其宽度分配给3D视图
+                    sizes[1] = total_width;
+                    sizes[0] = 0;
+                }
+                
+                m_splitter->setSizes(sizes);
+            }
+        }
+    }
+    
+    void Window::on_splitter_moved(int pos, int index)
+    {
+        if (index == 0 && m_sidebar_widget && m_show_sidebar_action)
+        {
+            // 获取splitter各部分的大小
+            QList<int> sizes = m_splitter->sizes();
+            int sidebar_width = sizes[0];
+            int min_width = m_sidebar_widget->minimumWidth();
+            
+            // 拖动到小于最小宽度时，限制在最小宽度
+            if (sidebar_width < min_width && sidebar_width > 20)
+            {
+                sizes[0] = min_width;
+                sizes[1] = m_splitter->width() - min_width;
+                m_splitter->setSizes(sizes);
+            }
+            else if (!m_sidebar_widget->isVisible() && sidebar_width >= min_width)
+            {
+                // 如果边栏是隐藏的但被拖动显示了，更新可见性和菜单状态
+                m_sidebar_widget->setVisible(true);
+                m_show_sidebar_action->setChecked(true);
+            }
+        }
+    }
+    
+    void Window::check_sidebar_visibility()
+    {
+        if (!m_sidebar_widget || !m_show_sidebar_action)
+            return;
+            
+        // 方法1：检查边栏的位置是否在主窗口之外
+        QPoint sidebar_global_pos = m_sidebar_widget->mapToGlobal(QPoint(0, 0));
+        QPoint window_global_pos = this->mapToGlobal(QPoint(0, 0));
+        
+        // 方法2：检查边栏的宽度是否被压缩到很小
+        QList<int> sizes = m_splitter->sizes();
+        int sidebar_width = sizes[0];
+        
+        // 如果边栏左边缘超出主窗口左边缘，或者宽度小于15像素，自动隐藏
+        if (sidebar_global_pos.x() < window_global_pos.x() || sidebar_width < 15)
+        {
+            if (m_sidebar_widget->isVisible())
+            {
+                m_sidebar_widget->setVisible(false);
+                m_show_sidebar_action->setChecked(false);
+                
+                // 调整splitter大小，将隐藏的边栏宽度分配给3D视图
+                sizes[1] = sizes[1] + sizes[0];
+                sizes[0] = 0;
+                m_splitter->setSizes(sizes);
+            }
+        }
+        // 如果边栏有足够宽度且在窗口内，但处于隐藏状态，自动显示
+        else if (sidebar_width >= m_sidebar_widget->minimumWidth() && !m_sidebar_widget->isVisible())
+        {
+            m_sidebar_widget->setVisible(true);
+            m_show_sidebar_action->setChecked(true);
+        }
+    }
+
+    void Window::export_model()
+    {
+        if (m_current_model_index < 0 || m_current_model_index >= static_cast<int>(m_models.size()))
+        {
+            statusBar()->showMessage("No model selected to export.");
+            return;
+        }
+        
+        // 使用专门的导出目录作为初始目录
+        QString filename = QFileDialog::getSaveFileName(this, "Export Model", m_last_export_directory,
+                                                       "STL Files (*.stl);;OBJ Files (*.obj);;PLY Files (*.ply);;VTK Files (*.vtk)");
+        
+        if (filename.isEmpty())
+            return;
+        
+        // 更新上次导出目录为当前文件所在目录
+        QFileInfo file_info(filename);
+        m_last_export_directory = file_info.path();
+        
+        // 保存到配置文件
+        QSettings settings("Amazing", "Shower");
+        settings.setValue("lastExportDirectory", m_last_export_directory);
+        
+        statusBar()->showMessage("Exporting " + filename + "...");
+        
+        // 获取当前模型信息
+        const ModelInfo& model_info = m_models[m_current_model_index];
+        
+        // 导出模型
+        bool success = false;
+        std::string file_extension = file_info.suffix().toStdString();
+        
+        // 获取模型的PolyData
+        vtkPolyData* poly_data = nullptr;
+        if (model_info.actor->GetMapper())
+        {
+            vtkPolyDataMapper* mapper = vtkPolyDataMapper::SafeDownCast(model_info.actor->GetMapper());
+            if (mapper)
+            {
+                poly_data = vtkPolyData::SafeDownCast(mapper->GetInput());
+            }
+        }
+        
+        if (!poly_data)
+        {
+            statusBar()->showMessage("Failed to export model: Cannot get poly data.");
+            return;
+        }
+        
+        // 根据文件扩展名选择合适的导出器
+        if (file_extension == "stl" || file_extension == "STL")
+        {
+            auto writer = vtkSmartPointer<vtkSTLWriter>::New();
+            writer->SetFileName(filename.toStdString().c_str());
+            writer->SetInputData(poly_data);
+            success = (writer->Write() == 1);
+        }
+        else if (file_extension == "obj" || file_extension == "OBJ")
+        {
+            auto writer = vtkSmartPointer<vtkOBJWriter>::New();
+            writer->SetFileName(filename.toStdString().c_str());
+            writer->SetInputData(poly_data);
+            success = (writer->Write() == 1);
+        }
+        else if (file_extension == "ply" || file_extension == "PLY")
+        {
+            auto writer = vtkSmartPointer<vtkPLYWriter>::New();
+            writer->SetFileName(filename.toStdString().c_str());
+            writer->SetInputData(poly_data);
+            success = (writer->Write() == 1);
+        }
+        else if (file_extension == "vtk" || file_extension == "VTK")
+        {
+            auto writer = vtkSmartPointer<vtkPolyDataWriter>::New();
+            writer->SetFileName(filename.toStdString().c_str());
+            writer->SetInputData(poly_data);
+            success = (writer->Write() == 1);
+        }
+        else
+        {
+            statusBar()->showMessage("Failed to export model: Unsupported file format.");
+            return;
+        }
+        
+        // 根据导出结果显示状态信息
+        if (success)
+        {
+            statusBar()->showMessage("Model exported successfully to " + filename);
+        }
+        else
+        {
+            statusBar()->showMessage("Failed to export model to " + filename);
+        }
+    }
+
+    void Window::delete_model()
+    {
+        if (m_current_model_index < 0 || m_current_model_index >= static_cast<int>(m_models.size()))
+        {
+            statusBar()->showMessage("No model selected to delete.");
+            return;
+        }
+        
+        // 保存当前索引
+        int deleted_index = m_current_model_index;
+        
+        // 获取当前模型信息
+        const ModelInfo& model_info = m_models[deleted_index];
+        
+        // 从渲染器中移除模型
+        m_renderer->RemoveActor(model_info.actor);
+        m_render_window->Render();
+        
+        // 从模型向量中移除
+        m_models.erase(m_models.begin() + deleted_index);
+        
+        // 从模型列表中移除
+        QListWidgetItem* item = m_model_list_widget->takeItem(deleted_index);
+        delete item; // 确保正确释放内存
+        
+        // 更新当前模型索引
+        m_current_model_index = -1;
+        
+        // 更新UI
+        m_toggle_visibility_button->setEnabled(false);
+        m_delete_model_button->setEnabled(false);
+        m_model_info_label->setText("No model loaded");
+        
+        // 如果还有其他模型，选择下一个或前一个模型
+        if (!m_models.empty())
+        {
+            int new_index = deleted_index;
+            if (new_index >= static_cast<int>(m_models.size()))
+            {
+                new_index = m_models.size() - 1;
+            }
+            
+            m_model_list_widget->setCurrentRow(new_index);
+            m_current_model_index = new_index;
+            
+            // 更新按钮状态和模型信息
+            ModelInfo& new_model = m_models[new_index];
+            bool visible = new_model.actor->GetVisibility();
+            m_toggle_visibility_button->setText(visible ? "Hide Model" : "Show Model");
+            m_toggle_visibility_button->setEnabled(true);
+            m_delete_model_button->setEnabled(true);
+            update_model_info(new_model);
+        }
+        
+        statusBar()->showMessage("Model deleted successfully.");
     }
 
     void Window::setup_file_menu()
     {
         QAction* open_action = new QAction("Open");
         open_action->setShortcuts(QKeySequence::Open);
-        open_action->setStatusTip("Open a 3D model file");
+        open_action->setStatusTip("Open a 3D model file (replace current)");
         connect(open_action, &QAction::triggered, this, &Window::open_file);
+
+        QAction* import_action = new QAction("Import Model");
+        import_action->setStatusTip("Import a 3D model file (add to current)");
+        connect(import_action, &QAction::triggered, this, &Window::import_model);
+
+        QAction* export_action = new QAction("Export Model");
+        export_action->setStatusTip("Export the current 3D model");
+        connect(export_action, &QAction::triggered, this, &Window::export_model);
 
         QAction* exit_action = new QAction("Exit");
         exit_action->setShortcuts(QKeySequence::Quit);
@@ -62,19 +778,361 @@ namespace Amazing
 
         QMenu* file_menu = menuBar()->addMenu("File");
         file_menu->addAction(open_action);
+        file_menu->addAction(import_action);
+        file_menu->addAction(export_action);
         file_menu->addSeparator();
         file_menu->addAction(exit_action);
     }
 
+    void Window::setup_sidebar()
+    {
+        // 创建一个新的QSplitter作为中央组件
+        m_splitter = new QSplitter(Qt::Horizontal, this);
+        
+        // 创建侧边栏组件
+        m_sidebar_widget = new QWidget();
+        QVBoxLayout* sidebar_layout = new QVBoxLayout(m_sidebar_widget);
+        
+        // 添加标题
+        QLabel* title_label = new QLabel("Model Information");
+        QFont title_font = title_label->font();
+        title_font.setBold(true);
+        title_font.setPointSize(12);
+        title_label->setFont(title_font);
+        title_label->setAlignment(Qt::AlignCenter);
+        sidebar_layout->addWidget(title_label);
+        
+        // 添加模型列表
+        QLabel* list_title = new QLabel("Loaded Models:");
+        sidebar_layout->addWidget(list_title);
+        
+        m_model_list_widget = new QListWidget();
+        connect(m_model_list_widget, &QListWidget::currentRowChanged, this, &Window::on_model_selected);
+        sidebar_layout->addWidget(m_model_list_widget, 2);  // 设置较大的拉伸因子，确保模型列表有足够高度
+        
+        // 添加分隔线
+        QFrame* separator = new QFrame();
+        separator->setFrameShape(QFrame::HLine);
+        separator->setFrameShadow(QFrame::Sunken);
+        sidebar_layout->addWidget(separator);
+        
+        // 添加模型信息显示区域
+        m_model_info_label = new QLabel("No model loaded");
+        m_model_info_label->setWordWrap(true);
+        m_model_info_label->setAlignment(Qt::AlignTop);
+        sidebar_layout->addWidget(m_model_info_label, 1);  // 设置拉伸因子，确保信息显示区域有足够高度
+        
+        // 添加分隔线
+        QFrame* separator2 = new QFrame();
+        separator2->setFrameShape(QFrame::HLine);
+        separator2->setFrameShadow(QFrame::Sunken);
+        sidebar_layout->addWidget(separator2);
+        
+        // 添加模型可见性控制按钮
+        m_toggle_visibility_button = new QPushButton("Hide Model");
+        m_toggle_visibility_button->setEnabled(false);
+        connect(m_toggle_visibility_button, &QPushButton::clicked, this, &Window::toggle_model_visibility);
+        sidebar_layout->addWidget(m_toggle_visibility_button);
+        
+        // 添加删除模型按钮
+        m_delete_model_button = new QPushButton("Delete Model");
+        m_delete_model_button->setEnabled(false);
+        connect(m_delete_model_button, &QPushButton::clicked, this, &Window::delete_model);
+        sidebar_layout->addWidget(m_delete_model_button);
+        
+        // 设置侧边栏的最小和最大宽度
+        m_sidebar_widget->setMinimumWidth(200);
+        m_sidebar_widget->setMaximumWidth(600); // 增加最大宽度限制，允许用户拉得更宽
+        
+        // 启用边栏的自动隐藏功能，当宽度太小或被拖动到窗口外时会隐藏
+        
+        // 设置splitter的手柄样式，使其更明显
+        m_splitter->setHandleWidth(6);
+        m_splitter->setChildrenCollapsible(false); // 防止子组件被完全折叠
+        
+        // 设置splitter的拉伸因子，确保3D视图可以自动拉伸
+        m_splitter->setStretchFactor(1, 1); // 3D视图可以拉伸
+        m_splitter->setStretchFactor(0, 0); // 边栏不自动拉伸
+        
+        // 将组件添加到splitter
+        m_splitter->addWidget(m_sidebar_widget);
+        m_splitter->addWidget(m_qvtk_widget);
+        
+        // 设置初始分割比例，侧边栏占300像素宽度
+        m_splitter->setSizes({300, width() - 300});
+        
+        // 连接splitter移动信号
+        connect(m_splitter, &QSplitter::splitterMoved, this, &Window::on_splitter_moved);
+        connect(m_splitter, &QSplitter::splitterMoved, this, &Window::check_sidebar_visibility);
+        
+        // 设置中央控件
+        setCentralWidget(m_splitter);
+    }
+
+
 
     void Window::open_file()
     {
-        QString const filename = QFileDialog::getOpenFileName(this, "Open 3D Model", "", "3D Models (*.stl *.obj *.ply *.vtk)");
+        // 使用上次打开的目录作为初始目录
+        QString const filename = QFileDialog::getOpenFileName(this, "Open 3D Model", m_last_open_directory, "3D Models (*.stl *.obj *.ply *.vtk)");
         if (filename.isEmpty())
             return;
 
+        // 更新上次打开目录为当前文件所在目录
+        QFileInfo file_info(filename);
+        m_last_open_directory = file_info.path();
+        
+        // 保存到配置文件
+        QSettings settings("Amazing", "Shower");
+        settings.setValue("lastOpenDirectory", m_last_open_directory);
+
         statusBar()->showMessage("Loading " + filename + "...");
 
+        // 清除现有模型
+        m_models.clear();
+        m_model_list_widget->clear();
+        m_current_model_index = -1;
+        m_renderer->RemoveAllViewProps();
+        
+        // 渲染窗口以清除旧内容
+        m_render_window->Render();
 
+        // 加载新模型
+        vtkSmartPointer<vtkPolyData> const poly_data = IO::load_model(filename.toUtf8().constData());
+        if (!poly_data)
+        {
+            statusBar()->showMessage("Failed to load " + filename);
+            return;
+        }
+
+        // 创建映射器和actor
+        vtkSmartPointer<vtkPolyDataMapper> mapper(vtkPolyDataMapper::New());
+        mapper->SetInputData(poly_data);
+
+        vtkSmartPointer<vtkActor> actor = vtkSmartPointer<vtkActor>::New();
+        actor->SetMapper(mapper);
+        actor->SetVisibility(true);
+
+        // 添加到渲染器
+        m_renderer->AddActor(actor);
+
+        // 重置相机位置以适应模型
+        m_renderer->ResetCamera();
+        m_renderer->GetActiveCamera()->Zoom(0.8);
+
+        // 更新渲染
+        m_render_window->Render();
+
+        // 创建模型信息并添加到列表
+        ModelInfo model_info;
+        model_info.filename = file_info.fileName();
+        model_info.filepath = filename;
+        model_info.actor = actor;
+        model_info.num_points = poly_data->GetNumberOfPoints();
+        model_info.num_cells = poly_data->GetNumberOfCells();
+        model_info.num_vertices = poly_data->GetNumberOfVerts();
+        model_info.num_lines = poly_data->GetNumberOfLines();
+        model_info.num_polygons = poly_data->GetNumberOfPolys();
+
+        m_models.push_back(model_info);
+        add_model_to_list(model_info);
+
+        // 选择新加载的模型
+        m_model_list_widget->setCurrentRow(0);
+        m_current_model_index = 0;
+        update_model_info(poly_data, filename);
+        m_toggle_visibility_button->setEnabled(true);
+
+        statusBar()->showMessage("Loaded " + filename);
+    }
+
+    void Window::import_model()
+    {
+        // 使用上次打开的目录作为初始目录
+        QString const filename = QFileDialog::getOpenFileName(this, "Import 3D Model", m_last_open_directory, "3D Models (*.stl *.obj *.ply *.vtk)");
+        if (filename.isEmpty())
+            return;
+
+        // 更新上次打开目录为当前文件所在目录
+        QFileInfo file_info(filename);
+        m_last_open_directory = file_info.path();
+        
+        // 保存到配置文件
+        QSettings settings("Amazing", "Shower");
+        settings.setValue("lastOpenDirectory", m_last_open_directory);
+
+        statusBar()->showMessage("Loading " + filename + "...");
+
+        // 加载模型
+        vtkSmartPointer<vtkPolyData> const poly_data = IO::load_model(filename.toUtf8().constData());
+        if (!poly_data)
+        {
+            statusBar()->showMessage("Failed to load " + filename);
+            return;
+        }
+
+        // 创建映射器和actor
+        vtkSmartPointer<vtkPolyDataMapper> mapper(vtkPolyDataMapper::New());
+        mapper->SetInputData(poly_data);
+
+        vtkSmartPointer<vtkActor> actor = vtkSmartPointer<vtkActor>::New();
+        actor->SetMapper(mapper);
+        actor->SetVisibility(true);
+
+        // 添加到渲染器
+        m_renderer->AddActor(actor);
+
+        // 更新渲染
+        m_render_window->Render();
+
+        // 创建模型信息并添加到列表
+        ModelInfo model_info;
+        model_info.filename = file_info.fileName();
+        model_info.filepath = filename;
+        model_info.actor = actor;
+        model_info.num_points = poly_data->GetNumberOfPoints();
+        model_info.num_cells = poly_data->GetNumberOfCells();
+        model_info.num_vertices = poly_data->GetNumberOfVerts();
+        model_info.num_lines = poly_data->GetNumberOfLines();
+        model_info.num_polygons = poly_data->GetNumberOfPolys();
+
+        m_models.push_back(model_info);
+        add_model_to_list(model_info);
+
+        // 如果没有选中模型，则选择新导入的模型
+        if (m_current_model_index == -1)
+        {
+            m_model_list_widget->setCurrentRow(m_models.size() - 1);
+            m_current_model_index = m_models.size() - 1;
+            update_model_info(poly_data, filename);
+            m_toggle_visibility_button->setEnabled(true);
+        }
+
+        statusBar()->showMessage("Imported " + filename);
+    }
+
+    void Window::toggle_model_visibility()
+    {
+        if (m_current_model_index >= 0 && m_current_model_index < m_models.size() && m_toggle_visibility_button)
+        {
+            ModelInfo& model = m_models[m_current_model_index];
+            bool visible = model.actor->GetVisibility();
+            bool new_visible = !visible;
+            model.actor->SetVisibility(new_visible);
+            m_render_window->Render();
+            
+            // 更新按钮状态
+            m_toggle_visibility_button->setText(visible ? "Show Model" : "Hide Model");
+            
+            // 更新列表项的显示
+            QListWidgetItem* item = m_model_list_widget->item(m_current_model_index);
+            if (item)
+            {
+                QString item_text = model.filename;
+                if (!new_visible) { // 使用切换后的状态判断
+                    item_text += " (Hidden)";
+                }
+                item->setText(item_text);
+            }
+        }
+    }
+
+    void Window::on_model_selected(int index)
+    {
+        if (index >= 0 && index < m_models.size())
+        {
+            m_current_model_index = index;
+            ModelInfo& model = m_models[index];
+            
+            // 更新模型信息
+            update_model_info(model);
+            
+            // 更新按钮状态
+            bool visible = model.actor->GetVisibility();
+            m_toggle_visibility_button->setText(visible ? "Hide Model" : "Show Model");
+            m_toggle_visibility_button->setEnabled(true);
+            m_delete_model_button->setEnabled(true);
+            
+            // 更新列表项的显示
+            QListWidgetItem* item = m_model_list_widget->item(index);
+            if (item)
+            {
+                QString item_text = model.filename;
+                if (!visible) {
+                    item_text += " (Hidden)";
+                }
+                item->setText(item_text);
+            }
+        }
+        else
+        {
+            m_current_model_index = -1;
+            m_model_info_label->setText("No model selected");
+            m_toggle_visibility_button->setEnabled(false);
+            m_delete_model_button->setEnabled(false);
+        }
+    }
+
+    void Window::add_model_to_list(const ModelInfo& model_info)
+    {
+        QListWidgetItem* item = new QListWidgetItem(model_info.filename);
+        m_model_list_widget->addItem(item);
+    }
+
+    void Window::update_model_info(const ModelInfo& model_info)
+    {
+        if (!m_model_info_label)
+            return;
+
+        // 构建信息文本
+        QString info_text = QString(
+            "Model Name: %1\n" 
+            "File Path: %2\n" 
+            "\n" 
+            "Model Statistics:\n" 
+            "Points: %3\n" 
+            "Cells: %4\n" 
+            "Vertices: %5\n" 
+            "Lines: %6\n" 
+            "Polygons: %7\n"
+        ).arg(model_info.filename, model_info.filepath, QString::number(model_info.num_points), QString::number(model_info.num_cells),
+              QString::number(model_info.num_vertices), QString::number(model_info.num_lines), QString::number(model_info.num_polygons));
+
+        // 更新标签内容
+        m_model_info_label->setText(info_text);
+    }
+
+    void Window::update_model_info(vtkSmartPointer<vtkPolyData> poly_data, const QString& filename)
+    {
+        if (!poly_data || !m_model_info_label)
+            return;
+
+        // 获取模型基本信息
+        vtkIdType num_points = poly_data->GetNumberOfPoints();
+        vtkIdType num_cells = poly_data->GetNumberOfCells();
+        vtkIdType num_vertices = poly_data->GetNumberOfVerts();
+        vtkIdType num_lines = poly_data->GetNumberOfLines();
+        vtkIdType num_polygons = poly_data->GetNumberOfPolys();
+
+        // 获取文件名（不包含路径）
+        QFileInfo file_info(filename);
+        QString model_name = file_info.fileName();
+
+        // 构建信息文本
+        QString info_text = QString(
+            "Model Name: %1\n" 
+            "File Path: %2\n" 
+            "\n" 
+            "Model Statistics:\n" 
+            "Points: %3\n" 
+            "Cells: %4\n" 
+            "Vertices: %5\n" 
+            "Lines: %6\n" 
+            "Polygons: %7\n"
+        ).arg(model_name, filename, QString::number(num_points), QString::number(num_cells),
+              QString::number(num_vertices), QString::number(num_lines), QString::number(num_polygons));
+
+        // 更新标签内容
+        m_model_info_label->setText(info_text);
     }
 }
