@@ -14,6 +14,7 @@
 #include <QListWidgetItem>
 #include <QSettings>
 #include <QSplitter>
+#include <QTimer>
 #include <vtkSmartPointer.h>
 #include <vtkPolyData.h>
 #include <vector>
@@ -60,9 +61,15 @@ namespace Amazing
         void toggle_sidebar_visibility();
         void on_splitter_moved(int pos, int index);
         void check_sidebar_visibility();
+        void toggle_current_operation_label_visibility();
+        void toggle_operation_label_visibility();
+        void toggle_axes_widget_visibility(bool checked);
     
     protected:
         bool eventFilter(QObject* obj, QEvent* event) override;
+        void showEvent(QShowEvent *event) override;
+        bool event(QEvent *event) override;
+        void updateLabels();
     
     private:
         void setup_vtk();
@@ -74,6 +81,7 @@ namespace Amazing
         void add_model_to_list(const ModelInfo& model_info);
         void update_operation_label_position();
         void update_current_operation_label_position();
+        void update_status_tip_label_position();
         
         // 设置相机视角到指定轴方向
         void SetCameraToAxis(double x, double y, double z);
@@ -89,6 +97,9 @@ namespace Amazing
         vtkSmartPointer<vtkOrientationMarkerWidget> m_orientation_widget;
         QLabel* m_operation_label;  // 显示操作说明的标签
         QLabel* m_current_operation_label;  // 显示当前操作行为的标签
+        QLabel* m_projection_label;  // 显示当前投影方式的标签
+        QLabel* m_status_tip_label;  // 显示status tip的标签
+        QTimer* m_status_tip_timer;  // 控制status tip显示时间的定时器
         QString m_last_open_directory;  // 用于open和import的目录
         QString m_last_export_directory;  // 用于export的独立目录
 
@@ -101,11 +112,14 @@ namespace Amazing
         QSplitter* m_splitter;  // 用于实现边栏拉伸的分割器
         
         // Menu actions
-        QAction* m_show_sidebar_action;
-        
-        // 存储所有导入的模型信息
-        std::vector<ModelInfo> m_models;
-        int m_current_model_index;  // 当前选中的模型索引
+    QAction* m_show_sidebar_action;
+    QAction* m_show_operation_label_action;
+    QAction* m_show_current_operation_label_action;
+    QAction* m_show_axes_widget_action;
+    
+    // 存储所有导入的模型信息
+    std::vector<ModelInfo> m_models;
+    int m_current_model_index;  // 当前选中的模型索引
     };
 
 }
