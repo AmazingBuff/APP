@@ -45,7 +45,7 @@
 
 namespace Amazing
 {
-    // 自定义交互器样式类，用于处理坐标轴点击事件
+    // Custom interactor style class to handle axis click events
     class CustomInteractorStyle : public vtkInteractorStyleTrackballCamera
     {
     public:
@@ -59,87 +59,87 @@ namespace Amazing
         
         void OnLeftButtonDown() override
         {
-            // 获取鼠标位置
+            // Get mouse position
             int* click_pos = this->GetInteractor()->GetEventPosition();
             
-            // 检查是否点击了坐标轴
+            // Check if axis was clicked
             if (this->m_parent_window)
             {
-                // 获取渲染器的大小
+                // Get renderer size
                 int* size = this->GetInteractor()->GetRenderWindow()->GetSize();
                 
-                // 计算方向标记窗口部件的位置（右上角），与SetViewport(0.85, 0.85, 1.0, 1.0)匹配
+                // Calculate orientation marker widget position (top right corner), matching SetViewport(0.85, 0.85, 1.0, 1.0)
                 int marker_width = static_cast<int>(size[0] * 0.15);  // 15% of window width
                 int marker_height = static_cast<int>(size[1] * 0.15);  // 15% of window height
-                int marker_x = static_cast<int>(size[0] * 0.85);  // X坐标从85%窗口宽度开始
-                int marker_y = static_cast<int>(size[1] * 0.85);  // Y坐标从85%窗口高度开始
+                int marker_x = static_cast<int>(size[0] * 0.85);  // X coordinate starts at 85% of window width
+                int marker_y = static_cast<int>(size[1] * 0.85);  // Y coordinate starts at 85% of window height
                 
-                // 检查点击是否在方向标记窗口部件的区域内
+                // Check if click is in orientation marker widget area
                 if (click_pos[0] >= marker_x && click_pos[0] <= marker_x + marker_width &&
                     click_pos[1] >= marker_y && click_pos[1] <= marker_y + marker_height)
                 {
-                    // 计算在标记窗口内的相对位置
+                    // Calculate relative position within marker window
                     int rel_x = click_pos[0] - (size[0] - marker_width);
                     int rel_y = click_pos[1] - (size[1] - marker_height);
                     
-                    // 计算坐标轴的区域
+                    // Calculate axis regions
                     int axis_region = marker_width / 3;
                     
-                    // 确定点击的是哪个轴
+                    // Determine which axis was clicked
                     if (rel_x < axis_region && rel_y < axis_region)
                     {
-                        // 点击了X轴
+                        // X axis clicked
                         this->m_parent_window->SetCameraToAxis(1, 0, 0);
                 return;
             }
                     else if (rel_x >= axis_region && rel_x < 2 * axis_region && rel_y < axis_region)
                     {
-                        // 点击了Y轴
+                        // Y axis clicked
                         this->m_parent_window->SetCameraToAxis(0, 1, 0);
                         return;
                     }
                     else if (rel_x >= 2 * axis_region && rel_y < axis_region)
                     {
-                        // 点击了Z轴
+                        // Z axis clicked
                         this->m_parent_window->SetCameraToAxis(0, 0, 1);
                         return;
                     }
                 }
             }
             
-            // 如果没有点击坐标轴，调用基类的方法
+            // If no axis was clicked, call base class method
             vtkInteractorStyleTrackballCamera::OnLeftButtonDown();
         }
         
-        // 重写其他鼠标事件方法，确保默认功能正常
+        // Override other mouse event methods to ensure default functionality
         void OnLeftButtonUp() override
         {
             vtkInteractorStyleTrackballCamera::OnLeftButtonUp();
         }
         
-        // 重写右键按下事件，使用平移功能而不是缩放
+        // Override right button down event to use pan instead of zoom
         void OnRightButtonDown() override
         {
-            // 调用中键按下事件来实现平移功能
+            // Call middle button down event to implement pan functionality
             vtkInteractorStyleTrackballCamera::OnMiddleButtonDown();
         }
         
-        // 重写右键释放事件，使用平移功能而不是缩放
+        // Override right button up event to use pan instead of zoom
         void OnRightButtonUp() override
         {
-            // 调用中键释放事件来实现平移功能
+            // Call middle button up event to implement pan functionality
             vtkInteractorStyleTrackballCamera::OnMiddleButtonUp();
         }
         
-        // 禁用鼠标中键功能
+        // Disable mouse middle button functionality
         void OnMiddleButtonDown() override
         {
-            // 不调用基类方法，禁用中键功能
+            // Don't call base class method, disable middle button functionality
         }
         
         void OnMiddleButtonUp() override
         {
-            // 不调用基类方法，禁用中键功能
+            // Don't call base class method, disable middle button functionality
         }
         
         void OnMouseMove() override
@@ -170,7 +170,7 @@ namespace Amazing
 
         m_qvtk_widget = new QVTKOpenGLNativeWidget(this);
 
-        // 初始化成员变量
+        // Initialize member variables
         m_sidebar_widget = nullptr;
         m_model_list_widget = nullptr;
         m_model_info_label = nullptr;
@@ -179,7 +179,7 @@ namespace Amazing
         m_current_model_index = -1;
         m_show_sidebar_action = nullptr;
 
-        // 从配置文件读取上次打开和导出的目录
+        // Read last open and export directories from config file
         QSettings settings("Amazing", "Shower");
         m_last_open_directory = settings.value("lastOpenDirectory", QDir::homePath()).toString();
         m_last_export_directory = settings.value("lastExportDirectory", QDir::homePath()).toString();
@@ -192,7 +192,7 @@ namespace Amazing
 
     Window::~Window() 
     {
-        // 保存配置信息
+        // Save configuration information
         QSettings settings("Amazing", "Shower");
         settings.setValue("lastOpenDirectory", m_last_open_directory);
         settings.setValue("lastExportDirectory", m_last_export_directory);
@@ -202,13 +202,13 @@ namespace Amazing
     {
         QMainWindow::showEvent(event);
         
-        // 使用singleShot延迟更新标签位置，确保在所有布局和大小调整完成后再更新
+        // Use singleShot to delay updating label positions, ensuring all layout and size adjustments are complete
         QTimer::singleShot(0, this, &Window::updateLabels);
     }
     
     void Window::updateLabels()
     {
-        // 更新所有标签位置，确保标签在正确的位置
+        // Update all label positions to ensure they are in the correct locations
         update_operation_label_position();
         update_current_operation_label_position();
         update_status_tip_label_position();
@@ -216,10 +216,10 @@ namespace Amazing
 
     void Window::setup_view_menu()
     {
-        // 创建View菜单
+        // Create View menu
         QMenu* view_menu = menuBar()->addMenu("View");
         
-        // 创建显示/隐藏侧边栏的动作
+        // Create action to show/hide sidebar
         m_show_sidebar_action = new QAction("Show Model Info");
         m_show_sidebar_action->setCheckable(true);
         m_show_sidebar_action->setChecked(true);
@@ -228,10 +228,10 @@ namespace Amazing
         
         view_menu->addAction(m_show_sidebar_action);
         
-        // 添加分隔线
+        // Add separator
         view_menu->addSeparator();
         
-        // 创建显示/隐藏左下角当前操作文字的动作
+        // Create action to show/hide current operation text in bottom-left corner
         m_show_current_operation_label_action = new QAction("Show Current Operation Text");
         m_show_current_operation_label_action->setCheckable(true);
         m_show_current_operation_label_action->setChecked(true);
@@ -240,7 +240,7 @@ namespace Amazing
         
         view_menu->addAction(m_show_current_operation_label_action);
         
-        // 创建显示/隐藏右下角操作提示的动作
+        // Create action to show/hide operation tips in bottom-right corner
         m_show_operation_label_action = new QAction("Show Operation Tips");
         m_show_operation_label_action->setCheckable(true);
         m_show_operation_label_action->setChecked(true);
@@ -249,7 +249,7 @@ namespace Amazing
         
         view_menu->addAction(m_show_operation_label_action);
         
-        // 创建显示/隐藏右上角坐标轴的动作
+        // Create action to show/hide axes widget in top-right corner
         m_show_axes_widget_action = new QAction("Show Axes Widget");
         m_show_axes_widget_action->setCheckable(true);
         m_show_axes_widget_action->setChecked(true);
@@ -270,62 +270,62 @@ namespace Amazing
         m_render_window->AddRenderer(m_renderer);
         m_qvtk_widget->setRenderWindow(m_render_window);
         
-        // 设置背景颜色为灰色
+        // Set background color to gray
         m_renderer->SetBackground(0.2, 0.2, 0.2);
         
-        // 启用Qt事件过滤器来处理键盘和鼠标事件
+        // Enable Qt event filter to handle keyboard and mouse events
         m_qvtk_widget->installEventFilter(this);
         
-        // 设置默认相机位置
+        // Set default camera position
         vtkCamera* camera = m_renderer->GetActiveCamera();
-        camera->SetPosition(10, 10, 10);  // 设置相机位置
-        camera->SetFocalPoint(0, 0, 0);   // 设置相机焦点
-        camera->SetViewUp(0, 1, 0);       // 设置相机上方向
+        camera->SetPosition(10, 10, 10);  // Set camera position
+        camera->SetFocalPoint(0, 0, 0);   // Set camera focal point
+        camera->SetViewUp(0, 1, 0);       // Set camera view up direction
         
-        // 创建笛卡尔坐标轴
+        // Create Cartesian axes
         m_axes_actor = vtkSmartPointer<vtkAxesActor>::New();
-        m_axes_actor->SetTotalLength(1.0, 1.0, 1.0);  // 设置坐标轴总长度
-        m_axes_actor->SetShaftTypeToCylinder();  // 设置轴类型为圆柱体
-        m_axes_actor->SetCylinderRadius(0.05);  // 设置圆柱体半径
-        m_axes_actor->SetConeRadius(0.1);  // 设置圆锥体半径
-        m_axes_actor->SetConeResolution(20);  // 设置圆锥体分辨率
-        m_axes_actor->SetAxisLabels(1);  // 显示轴标签
+        m_axes_actor->SetTotalLength(1.0, 1.0, 1.0);  // Set total axes length
+        m_axes_actor->SetShaftTypeToCylinder();  // Set shaft type to cylinder
+        m_axes_actor->SetCylinderRadius(0.05);  // Set cylinder radius
+        m_axes_actor->SetConeRadius(0.1);  // Set cone radius
+        m_axes_actor->SetConeResolution(20);  // Set cone resolution
+        m_axes_actor->SetAxisLabels(1);  // Show axis labels
         
-        // 设置轴标签文本属性
+        // Set axis label text properties
         vtkTextProperty* text_prop = m_axes_actor->GetXAxisCaptionActor2D()->GetCaptionTextProperty();
         text_prop->SetFontFamilyToArial();
         text_prop->SetFontSize(12);
         text_prop->SetBold(1);
         text_prop->SetColor(1.0, 1.0, 1.0);
         
-        // 创建方向标记窗口部件
+        // Create orientation marker widget
         m_orientation_widget = vtkSmartPointer<vtkOrientationMarkerWidget>::New();
         m_orientation_widget->SetOrientationMarker(m_axes_actor);
         m_orientation_widget->SetInteractor(m_qvtk_widget->interactor());
-        m_orientation_widget->SetViewport(0.85, 0.85, 1.0, 1.0);  // 设置在右上角
+        m_orientation_widget->SetViewport(0.85, 0.85, 1.0, 1.0);  // Set in top-right corner
         m_orientation_widget->SetEnabled(1);
-        m_orientation_widget->InteractiveOn();  // 启用交互功能
+        m_orientation_widget->InteractiveOn();  // Enable interactive functionality
         
-        // 设置自定义交互器样式
+        // Set custom interactor style
         vtkSmartPointer<CustomInteractorStyle> interactor_style = vtkSmartPointer<CustomInteractorStyle>::New();
         interactor_style->SetParentWindow(this);
         m_qvtk_widget->interactor()->SetInteractorStyle(interactor_style);
         
-        // 创建操作说明标签
+        // Create operation instruction label
         m_operation_label = new QLabel(m_qvtk_widget);
         m_operation_label->setText(
-            "操作说明：\n" 
-            "鼠标左键：旋转视图\n" 
-            "鼠标右键：平移视图\n" 
-            "鼠标滚轮：缩放视图\n" 
-            "R/r：重置相机\n" 
-            "C/c：切换投影模式\n" 
-            "W/S：上下旋转\n" 
-            "A/D：左右旋转\n" 
-            "Z/X：放大/缩小"
+            "Operation Instructions:\n" 
+            "Left Mouse: Rotate View\n" 
+            "Right Mouse: Pan View\n" 
+            "Mouse Wheel: Zoom View\n" 
+            "R/r: Reset Camera\n" 
+            "C/c: Toggle Projection Mode\n" 
+            "W/S: Rotate Up/Down\n" 
+            "A/D: Rotate Left/Right\n" 
+            "Z/X: Zoom In/Out"
         );
         
-        // 设置标签样式，背景透明
+        // Set label style, transparent background
         m_operation_label->setStyleSheet(
             "QLabel { "
             "    background-color: transparent; "
@@ -336,18 +336,18 @@ namespace Amazing
             "}"
         );
         
-        // 先不设置位置，在showEvent中更新位置
+        // Don't set position yet, update in showEvent
         m_operation_label->setVisible(true);
         
-        // 创建当前操作标签
+        // Create current operation label
         m_current_operation_label = new QLabel(m_qvtk_widget);
-        m_current_operation_label->setText("当前操作：无");
+        m_current_operation_label->setText("Current Operation: None");
         
-        // 设置标签属性，确保能适应不同长度的操作名称
-        m_current_operation_label->setWordWrap(false); // 不自动换行
-        m_current_operation_label->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed); // 优先考虑宽度，高度固定
-        m_current_operation_label->setMinimumWidth(100); // 设置最小宽度
-        m_current_operation_label->adjustSize(); // 根据内容调整大小
+        // Set label properties to accommodate different operation name lengths
+        m_current_operation_label->setWordWrap(false); // Don't wrap text automatically
+        m_current_operation_label->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed); // Prioritize width, fixed height
+        m_current_operation_label->setMinimumWidth(100); // Set minimum width
+        m_current_operation_label->adjustSize(); // Adjust size based on content
         
         // 设置标签样式，背景透明
         m_current_operation_label->setStyleSheet(
@@ -363,14 +363,14 @@ namespace Amazing
         // 先不设置位置，在showEvent中更新位置
         m_current_operation_label->setVisible(true);
         
-        // 创建投影方式标签
+        // Create projection mode label
         m_projection_label = new QLabel(m_qvtk_widget);
         
-        // 设置初始文本，根据当前相机投影方式
-        QString projection_text = camera->GetParallelProjection() ? "当前投影：平行投影" : "当前投影：透视投影";
+        // Set initial text based on current camera projection mode
+        QString projection_text = camera->GetParallelProjection() ? "Current Projection: Parallel Projection" : "Current Projection: Perspective Projection";
         m_projection_label->setText(projection_text);
         
-        // 设置与当前操作标签相同的样式，背景透明
+        // Set same style as current operation label, transparent background
         m_projection_label->setStyleSheet(
             "QLabel { "
             "    background-color: transparent; "
@@ -384,7 +384,7 @@ namespace Amazing
         // 先不设置位置，在showEvent中更新位置
         m_projection_label->setVisible(true);
         
-        // 创建status tip标签
+        // Create status tip label
         m_status_tip_label = new QLabel(m_qvtk_widget);
         m_status_tip_label->setText("");
         
@@ -396,26 +396,26 @@ namespace Amazing
             "    font-size: 10px; "
             "    padding: 5px; "
             "    border-radius: 3px; "
-            "    text-align: left; "  // 左对齐，因为要显示在左下方
+            "    text-align: left; "  // Left-aligned because it's displayed in the bottom-left corner
             "}"
         );
         
         // 先不设置位置，在showEvent中更新位置
         m_status_tip_label->setVisible(false);
         
-        // 初始化status tip定时器
+        // Initialize status tip timer
         m_status_tip_timer = new QTimer(this);
-        m_status_tip_timer->setSingleShot(true);  // 单次触发
-        m_status_tip_timer->setInterval(2000);  // 设置显示时间为2秒（降低了默认显示时间）
+        m_status_tip_timer->setSingleShot(true);  // Single shot
+        m_status_tip_timer->setInterval(2000);  // Set display time to 2 seconds (reduced default display time)
         
-        // 连接定时器的timeout信号到槽函数，当定时器超时后隐藏status tip
+        // Connect timer's timeout signal to slot function, hide status tip when timer times out
         connect(m_status_tip_timer, &QTimer::timeout, this, [this]() {
             if (m_status_tip_label) {
                 m_status_tip_label->setVisible(false);
             }
         });
         
-        // 渲染窗口
+        // Render window
         m_render_window->Render();
     }
     
@@ -423,7 +423,7 @@ namespace Amazing
     {
         if (obj == m_qvtk_widget)
         {
-            // 处理键盘事件
+            // Handle keyboard events
             if (event->type() == QEvent::KeyPress)
             {
                 QKeyEvent* key_event = dynamic_cast<QKeyEvent*>(event);
@@ -433,24 +433,24 @@ namespace Amazing
                 switch (key_event->key())
                 {
                     case Qt::Key_R:
-                        // 重置相机
-                        m_current_operation_label->setText("当前操作：重置相机");
-                        m_current_operation_label->adjustSize(); // 根据新文本调整标签大小
-                        update_current_operation_label_position(); // 更新标签位置和投影方式标签位置
+                        // Reset camera
+                        m_current_operation_label->setText("Current Operation: Reset Camera");
+                        m_current_operation_label->adjustSize(); // Adjust label size based on new text
+                        update_current_operation_label_position(); // Update label position and projection mode label position
                         m_renderer->ResetCamera();
                         camera->Zoom(0.8);
                         m_render_window->Render();
                         statusBar()->showMessage("Camera reset");
                         return true;
                     case Qt::Key_C:
-                        // 切换投影模式
-                        m_current_operation_label->setText("当前操作：切换投影模式");
+                        // Toggle projection mode
+                        m_current_operation_label->setText("Current Operation: Toggle Projection Mode");
                         camera->SetParallelProjection(!camera->GetParallelProjection());
                         
-                        // 更新投影方式标签的内容
+                        // Update projection mode label content
                         if (m_projection_label)
                         {
-                            QString projection_text = camera->GetParallelProjection() ? "当前投影：平行投影" : "当前投影：透视投影";
+                            QString projection_text = camera->GetParallelProjection() ? "Current Projection: Parallel Projection" : "Current Projection: Perspective Projection";
                             m_projection_label->setText(projection_text);
                         }
                         
@@ -458,60 +458,60 @@ namespace Amazing
                         statusBar()->showMessage("Projection mode changed");
                         return true;
                     case Qt::Key_W:
-                        // 旋转相机向上
-                        m_current_operation_label->setText("当前操作：向上旋转");
-                        m_current_operation_label->adjustSize(); // 根据新文本调整标签大小
-                        update_current_operation_label_position(); // 更新标签位置和投影方式标签位置
+                        // Rotate camera up
+                        m_current_operation_label->setText("Current Operation: Rotate Up");
+                        m_current_operation_label->adjustSize(); // Adjust label size based on new text
+                        update_current_operation_label_position(); // Update label position and projection mode label position
                         camera->Azimuth(10);
                         m_render_window->Render();
                         return true;
                     case Qt::Key_S:
-                        // 旋转相机向下
-                        m_current_operation_label->setText("当前操作：向下旋转");
-                        m_current_operation_label->adjustSize(); // 根据新文本调整标签大小
-                        update_current_operation_label_position(); // 更新标签位置和投影方式标签位置
+                        // Rotate camera down
+                        m_current_operation_label->setText("Current Operation: Rotate Down");
+                        m_current_operation_label->adjustSize(); // Adjust label size based on new text
+                        update_current_operation_label_position(); // Update label position and projection mode label position
                         camera->Azimuth(-10);
                         m_render_window->Render();
                         return true;
                     case Qt::Key_A:
-                        // 旋转相机向左
-                        m_current_operation_label->setText("当前操作：向左旋转");
-                        m_current_operation_label->adjustSize(); // 根据新文本调整标签大小
-                        update_current_operation_label_position(); // 更新标签位置和投影方式标签位置
+                        // Rotate camera left
+                        m_current_operation_label->setText("Current Operation: Rotate Left");
+                        m_current_operation_label->adjustSize(); // Adjust label size based on new text
+                        update_current_operation_label_position(); // Update label position and projection mode label position
                         camera->Elevation(10);
                         m_render_window->Render();
                         return true;
                     case Qt::Key_D:
-                        // 旋转相机向右
-                        m_current_operation_label->setText("当前操作：向右旋转");
-                        m_current_operation_label->adjustSize(); // 根据新文本调整标签大小
-                        update_current_operation_label_position(); // 更新标签位置和投影方式标签位置
+                        // Rotate camera right
+                        m_current_operation_label->setText("Current Operation: Rotate Right");
+                        m_current_operation_label->adjustSize(); // Adjust label size based on new text
+                        update_current_operation_label_position(); // Update label position and projection mode label position
                         camera->Elevation(-10);
                         m_render_window->Render();
                         return true;
                     case Qt::Key_Z:
-                        // 放大
-                        m_current_operation_label->setText("当前操作：放大视图");
-                        m_current_operation_label->adjustSize(); // 根据新文本调整标签大小
-                        update_current_operation_label_position(); // 更新标签位置和投影方式标签位置
+                        // Zoom in
+                        m_current_operation_label->setText("Current Operation: Zoom In");
+                        m_current_operation_label->adjustSize(); // Adjust label size based on new text
+                        update_current_operation_label_position(); // Update label position and projection mode label position
                         camera->Zoom(1.2);
                         m_render_window->Render();
                         return true;
                     case Qt::Key_X:
-                        // 缩小
-                        m_current_operation_label->setText("当前操作：缩小视图");
-                        m_current_operation_label->adjustSize(); // 根据新文本调整标签大小
-                        update_current_operation_label_position(); // 更新标签位置和投影方式标签位置
+                        // Zoom out
+                        m_current_operation_label->setText("Current Operation: Zoom Out");
+                        m_current_operation_label->adjustSize(); // Adjust label size based on new text
+                        update_current_operation_label_position(); // Update label position and projection mode label position
                         camera->Zoom(0.8);
                         m_render_window->Render();
                         return true;
                     default:
-                        m_current_operation_label->setText("当前操作：无");
+                        m_current_operation_label->setText("Current Operation: None");
                         break;
                 }
             }
             
-            // 处理鼠标按下事件
+            // Handle mouse press event
             else if (event->type() == QEvent::MouseButtonPress)
             {
                 QMouseEvent* mouse_event = dynamic_cast<QMouseEvent*>(event);
@@ -519,31 +519,31 @@ namespace Amazing
                 
                 if (mouse_event->button() == Qt::LeftButton)
                 {
-                    m_current_operation_label->setText("当前操作：旋转视图");
-                    m_current_operation_label->adjustSize(); // 根据新文本调整标签大小
-                    update_current_operation_label_position(); // 更新标签位置和投影方式标签位置
+                    m_current_operation_label->setText("Current Operation: Rotate View");
+                    m_current_operation_label->adjustSize(); // Adjust label size based on new text
+                    update_current_operation_label_position(); // Update label position and projection mode label position
                 }
                 else if (mouse_event->button() == Qt::RightButton)
                 {
-                    m_current_operation_label->setText("当前操作：平移视图");
-                    m_current_operation_label->adjustSize(); // 根据新文本调整标签大小
-                    update_current_operation_label_position(); // 更新标签位置和投影方式标签位置
+                    m_current_operation_label->setText("Current Operation: Pan View");
+                    m_current_operation_label->adjustSize(); // Adjust label size based on new text
+                    update_current_operation_label_position(); // Update label position and projection mode label position
                 }
                 // 返回false，让事件继续传递给VTK交互器
                 return false;
             }
             
-            // 处理鼠标释放事件
+            // Handle mouse release event
             else if (event->type() == QEvent::MouseButtonRelease)
             {
-                m_current_operation_label->setText("当前操作：无");
-                m_current_operation_label->adjustSize(); // 根据新文本调整标签大小
-                update_current_operation_label_position(); // 更新标签位置和投影方式标签位置
+                m_current_operation_label->setText("Current Operation: None");
+                m_current_operation_label->adjustSize(); // Adjust label size based on new text
+                update_current_operation_label_position(); // Update label position and projection mode label position
                 // 返回false，让事件继续传递给VTK交互器
                 return false;
             }
             
-            // 处理鼠标移动事件
+            // Handle mouse move event
             else if (event->type() == QEvent::MouseMove)
             {
                 update_operation_label_position();
@@ -551,7 +551,7 @@ namespace Amazing
                 // 返回false，让事件继续传递给VTK交互器
                 return false;
             }
-            // 处理滚轮事件
+            // Handle wheel event
             else if (event->type() == QEvent::Wheel)
             {
                 QWheelEvent* wheel_event = dynamic_cast<QWheelEvent*>(event);
@@ -561,11 +561,11 @@ namespace Amazing
                 double zoom_factor = wheel_event->angleDelta().y() > 0 ? 1.1 : 0.9;
                 if (zoom_factor > 1.0)
                 {
-                    m_current_operation_label->setText("当前操作：放大视图");
+                    m_current_operation_label->setText("Current Operation: Zoom In");
                 }
                 else
                 {
-                    m_current_operation_label->setText("当前操作：缩小视图");
+                    m_current_operation_label->setText("Current Operation: Zoom Out");
                 }
                 m_current_operation_label->adjustSize(); // 根据新文本调整标签大小
                 update_current_operation_label_position(); // 更新标签位置和投影方式标签位置
@@ -574,7 +574,7 @@ namespace Amazing
                 // 返回false，让事件继续传递给VTK交互器
                 return false;
             }
-            // 处理窗口大小变化事件
+            // Handle window resize event
             else if (event->type() == QEvent::Resize)
             {
                 update_operation_label_position();
@@ -582,13 +582,13 @@ namespace Amazing
             }
         }
         
-        // 调用基类的事件过滤器
+        // Call base class event filter
         return QMainWindow::eventFilter(obj, event);
     }
     
     void Window::update_operation_label_position()
     {
-        // 更新操作说明标签的位置，使其始终在右下角（widget最下方）
+        // Update operation instruction label position to always be at the bottom-right corner (bottom of widget)
         if (m_operation_label && m_qvtk_widget->isVisible())
         {
             m_operation_label->move(
@@ -600,37 +600,37 @@ namespace Amazing
     
     void Window::update_current_operation_label_position()
     {
-        // 更新当前操作标签的位置，使其始终在左下角
+        // Update current operation label position to always be at the bottom-left corner
         if (m_current_operation_label && m_qvtk_widget->isVisible())
         {
-            // 先调整标签大小，确保文字不被截断
+            // First adjust label size to ensure text is not truncated
             m_current_operation_label->adjustSize();
             
-            // 计算基础底部位置
+            // Calculate base bottom position
             int base_bottom = m_qvtk_widget->height() - 10;
             
-            // 如果status tip标签可见，为其预留空间
+            // Reserve space for status tip label if visible
             int status_tip_height = 0;
             if (m_status_tip_label && m_status_tip_label->isVisible())
             {
                 m_status_tip_label->adjustSize();
-                status_tip_height = m_status_tip_label->height() + 15; // 15px的间距，增加与status tip的间隔
+                status_tip_height = m_status_tip_label->height() + 15; // 15px spacing, increase gap with status tip
             }
             
-            // 设置当前操作标签的位置，在status tip上方
+            // Set current operation label position, above status tip
             int current_operation_y = base_bottom - m_current_operation_label->height() - status_tip_height;
             m_current_operation_label->move(
                 10, 
                 current_operation_y
             );
             
-            // 更新投影方式标签的位置，使其始终在当前操作标签的上方
+            // Update projection mode label position to always be above current operation label
             if (m_projection_label)
             {
-                // 先调整投影标签大小
+                // First adjust projection label size
                 m_projection_label->adjustSize();
                 
-                // 将投影标签放在当前操作标签的上方
+                // Place projection label above current operation label
                 int projection_y = current_operation_y - m_projection_label->height() - 10;
                 m_projection_label->move(10, projection_y);
             }
@@ -639,22 +639,22 @@ namespace Amazing
     
     void Window::update_status_tip_label_position()
     {
-        // 更新status tip标签的位置，使其始终在左下角，当前操作文字的下方
+        // Update status tip label position to always be at the bottom-left corner, below current operation text
         if (m_status_tip_label && m_qvtk_widget->isVisible() && m_current_operation_label)
         {
-            // 先调整标签大小，确保文字不被截断
+            // First adjust label size to ensure text is not truncated
             m_status_tip_label->adjustSize();
             
-            // 获取当前操作标签的实际位置和大小
+            // Get actual position and size of current operation label
             int current_operation_x = m_current_operation_label->x();
             int current_operation_y = m_current_operation_label->y();
             int current_operation_height = m_current_operation_label->height();
             
-            // 将status tip标签放在当前操作标签的正下方，距离当前操作标签5px
+            // Place status tip label directly below current operation label, 5px from current operation label
             int status_tip_x = current_operation_x;
             int status_tip_y = current_operation_y + current_operation_height + 5;
             
-            // 确保status tip标签不会超出widget的底部边界
+            // Ensure status tip label does not exceed widget's bottom boundary
             if (status_tip_y + m_status_tip_label->height() > m_qvtk_widget->height())
             {
                 status_tip_y = m_qvtk_widget->height() - m_status_tip_label->height() - 5;
@@ -666,7 +666,7 @@ namespace Amazing
     
     bool Window::event(QEvent *event)
     {
-        // 处理状态提示事件
+        // Handle status tip event
         if (event->type() == QEvent::StatusTip)
         {
             QStatusTipEvent *status_event = dynamic_cast<QStatusTipEvent*>(event);
@@ -675,34 +675,34 @@ namespace Amazing
                 const QString &status_text = status_event->tip();
                 m_status_tip_label->setText(status_text);
                 
-                // 只有当有提示内容时才显示标签
+                // Only show label when there is tip content
                 if (!status_text.isEmpty())
                 {
-                    // 更新标签位置
+                    // Update label position
                     update_status_tip_label_position();
                     m_status_tip_label->setVisible(true);
                     
-                    // 启动定时器，2秒后隐藏status tip
-                    m_status_tip_timer->start(2000);  // 显式设置2秒，确保一致性
+                    // Start timer, hide status tip after 2 seconds
+                    m_status_tip_timer->start(2000);  // Explicitly set to 2 seconds for consistency
                 }
                 else
                 {
                     m_status_tip_label->setVisible(false);
-                    m_status_tip_timer->stop();  // 如果没有提示内容，停止定时器
+                    m_status_tip_timer->stop();  // Stop timer if there is no tip content
                 }
                 
-                // 不需要调用基类的event方法，因为我们已经处理了
+                // No need to call base class event method because we have handled it
                 return true;
             }
         }
         
-        // 调用基类的event方法处理其他事件
+        // Call base class event method to handle other events
         return QMainWindow::event(event);
     }
     
     void Window::toggle_current_operation_label_visibility()
     {
-        // 切换左下角当前操作文字的可见性
+        // Toggle visibility of current operation text in bottom-left corner
         bool visible = m_current_operation_label->isVisible();
         m_current_operation_label->setVisible(!visible);
         if (m_projection_label)
@@ -713,17 +713,17 @@ namespace Amazing
     
     void Window::toggle_operation_label_visibility()
     {
-        // 切换右下角操作提示的可见性
+        // Toggle visibility of operation instructions in bottom-right corner
         bool visible = m_operation_label->isVisible();
         m_operation_label->setVisible(!visible);
     }
     
     void Window::toggle_axes_widget_visibility(bool checked)
     {
-        // 根据checked参数设置右上角坐标轴的可见性
+        // Set visibility of coordinate axes in top-right corner based on checked parameter
         m_orientation_widget->SetEnabled(checked ? 1 : 0);
         
-        // 同时控制坐标轴actor的可见性
+        // Also control visibility of axes actor
         m_axes_actor->SetVisibility(checked ? 1 : 0);
         
         m_render_window->Render();
@@ -731,59 +731,59 @@ namespace Amazing
     
     void Window::SetCameraToAxis(double x, double y, double z)
     {
-        // 设置相机位置以从指定的轴方向查看模型
+        // Set camera position to view model from specified axis direction
         vtkCamera* camera = m_renderer->GetActiveCamera();
         
-        // 根据指定的轴方向设置相机位置
-        double distance = 10.0;  // 相机与焦点的距离
+        // Set camera position based on specified axis direction
+        double distance = 10.0;  // Distance from camera to focal point
         camera->SetPosition(x * distance, y * distance, z * distance);
-        camera->SetFocalPoint(0, 0, 0);  // 焦点保持在原点
+        camera->SetFocalPoint(0, 0, 0);  // Keep focal point at origin
         
-        // 设置相机上方向，确保视图正确
-        if (x == 1.0)  // X轴正方向
+        // Set camera up direction to ensure correct view
+        if (x == 1.0)  // Positive X-axis direction
         {
             camera->SetViewUp(0, 0, 1);
-            m_current_operation_label->setText("当前操作：X轴视图");
-            m_current_operation_label->adjustSize(); // 根据新文本调整标签大小
-            update_current_operation_label_position(); // 更新标签位置和投影方式标签位置
+            m_current_operation_label->setText("Current Operation: X-axis View");
+            m_current_operation_label->adjustSize(); // Adjust label size based on new text
+            update_current_operation_label_position(); // Update label position and projection mode label position
         }
-        else if (x == -1.0)  // X轴负方向
+        else if (x == -1.0)  // Negative X-axis direction
         {
             camera->SetViewUp(0, 0, -1);
-            m_current_operation_label->setText("当前操作：X轴视图");
-            m_current_operation_label->adjustSize(); // 根据新文本调整标签大小
-            update_current_operation_label_position(); // 更新标签位置和投影方式标签位置
+            m_current_operation_label->setText("Current Operation: X-axis View");
+            m_current_operation_label->adjustSize(); // Adjust label size based on new text
+            update_current_operation_label_position(); // Update label position and projection mode label position
         }
-        else if (y == 1.0)  // Y轴正方向
+        else if (y == 1.0)  // Positive Y-axis direction
         {
             camera->SetViewUp(0, 0, 1);
-            m_current_operation_label->setText("当前操作：Y轴视图");
-            m_current_operation_label->adjustSize(); // 根据新文本调整标签大小
-            update_current_operation_label_position(); // 更新标签位置和投影方式标签位置
+            m_current_operation_label->setText("Current Operation: Y-axis View");
+            m_current_operation_label->adjustSize(); // Adjust label size based on new text
+            update_current_operation_label_position(); // Update label position and projection mode label position
         }
-        else if (y == -1.0)  // Y轴负方向
+        else if (y == -1.0)  // Negative Y-axis direction
         {
             camera->SetViewUp(0, 0, -1);
-            m_current_operation_label->setText("当前操作：Y轴视图");
-            m_current_operation_label->adjustSize(); // 根据新文本调整标签大小
-            update_current_operation_label_position(); // 更新标签位置和投影方式标签位置
+            m_current_operation_label->setText("Current Operation: Y-axis View");
+            m_current_operation_label->adjustSize(); // Adjust label size based on new text
+            update_current_operation_label_position(); // Update label position and projection mode label position
         }
-        else if (z == 1.0)  // Z轴正方向
+        else if (z == 1.0)  // Positive Z-axis direction
         {
             camera->SetViewUp(0, 1, 0);
-            m_current_operation_label->setText("当前操作：Z轴视图");
-            m_current_operation_label->adjustSize(); // 根据新文本调整标签大小
-            update_current_operation_label_position(); // 更新标签位置和投影方式标签位置
+            m_current_operation_label->setText("Current Operation: Z-axis View");
+            m_current_operation_label->adjustSize(); // Adjust label size based on new text
+            update_current_operation_label_position(); // Update label position and projection mode label position
         }
-        else if (z == -1.0)  // Z轴负方向
+        else if (z == -1.0)  // Negative Z-axis direction
         {
             camera->SetViewUp(0, -1, 0);
-            m_current_operation_label->setText("当前操作：Z轴视图");
-            m_current_operation_label->adjustSize(); // 根据新文本调整标签大小
-            update_current_operation_label_position(); // 更新标签位置和投影方式标签位置
+            m_current_operation_label->setText("Current Operation: Z-axis View");
+            m_current_operation_label->adjustSize(); // Adjust label size based on new text
+            update_current_operation_label_position(); // Update label position and projection mode label position
         }
         
-        // 更新渲染
+        // Update rendering
         m_render_window->Render();
     }
 
