@@ -23,6 +23,7 @@
 #include <vtkOrientationMarkerWidget.h>
 #include <vtkTextProperty.h>
 #include <vtkCaptionActor2D.h>
+#include <vtkProperty.h>
 
 #include <QApplication>
 #include <QMenuBar>
@@ -42,6 +43,7 @@
 #include <QPushButton>
 #include <QMouseEvent>
 #include <QWheelEvent>
+#include <QPainter>
 
 namespace Amazing
 {
@@ -178,6 +180,11 @@ namespace Amazing
         m_delete_model_button = nullptr;
         m_current_model_index = -1;
         m_show_sidebar_action = nullptr;
+        
+        // Initialize color table drag variables
+        m_color_table_dragging = false;
+        m_color_table_drag_start = QPoint();
+        m_color_table_offset = QPoint();
 
         // Read last open and export directories from config file
         QSettings settings("Amazing", "Shower");
@@ -186,6 +193,7 @@ namespace Amazing
 
         setup_file_menu();
         setup_view_menu();
+        setup_compute_menu();
         setup_vtk();
         setup_sidebar();
     }
@@ -212,6 +220,122 @@ namespace Amazing
         update_operation_label_position();
         update_current_operation_label_position();
         update_status_tip_label_position();
+        update_color_table_position();
+    }
+    
+    void Window::update_color_table(const ModelInfo& model_info)
+    {
+        if (!model_info.is_point_cloud || !m_color_table_label)
+            return;
+        
+        // Create a vertical color table image with transparent background
+        const int color_bar_width = 30;     // 颜色条宽度
+        // 将颜色条高度与窗口分辨率绑定，设置为窗口高度的50%以进一步缩短长度
+        const int color_bar_height = static_cast<int>(m_qvtk_widget->height() * 0.5);
+        const int label_area_width = 150;   // 数值标签区域宽度（大幅增加以避免截断）
+        const int total_width = color_bar_width + label_area_width;
+        const int total_height = color_bar_height;
+        
+        // 创建带有透明通道的图像
+        QImage color_table(total_width, total_height, QImage::Format_ARGB32);
+        color_table.fill(Qt::transparent);  // 设置背景为透明
+        
+        // Get min and max colors
+        QColor min_color = model_info.min_color;
+        QColor max_color = model_info.max_color;
+        
+        // Fill the vertical color bar with interpolated colors
+        for (int y = 0; y < color_bar_height; ++y)
+        {
+            // 从底部（最小值）到顶部（最大值）插值
+            double normalized_value = static_cast<double>(y) / color_bar_height;
+            
+            // Interpolate HSV values
+            int min_hue, min_saturation, min_value_hsv;
+            int max_hue, max_saturation, max_value_hsv;
+            
+            min_color.getHsv(&min_hue, &min_saturation, &min_value_hsv);
+            max_color.getHsv(&max_hue, &max_saturation, &max_value_hsv);
+            
+            int hue = min_hue + normalized_value * (max_hue - min_hue);
+            int saturation = min_saturation + normalized_value * (max_saturation - min_saturation);
+            int value_hsv = min_value_hsv + normalized_value * (max_value_hsv - min_value_hsv);
+            
+            QColor color;
+            color.setHsv(hue, saturation, value_hsv);
+            
+            for (int x = 0; x < color_bar_width; ++x)
+            {
+                color_table.setPixel(x, y, color.rgb());
+            }
+        }
+        
+        // Create a painter to draw value labels
+        QPainter painter(&color_table);
+        painter.setPen(Qt::white);  // 设置文本颜色为白色
+        painter.setFont(QFont("Arial", 8));
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        
+        // Draw 10 segments with value labels
+        const int segments = 10;
+        const int segment_height = color_bar_height / segments;
+        const double value_range = model_info.max_value - model_info.min_value;
+        
+        for (int i = 0; i <= segments; ++i)
+        {
+            // 计算当前分段的位置和数值
+            int y = i * segment_height;
+            double value = model_info.min_value + (value_range * (segments - i) / segments);
+            
+            // 绘制水平线（仅在颜色条区域）
+            if (i < segments) {  // 最后一段不绘制线
+                painter.drawLine(0, y, color_bar_width, y);
+            }
+            
+            // 绘制数值标签，固定四位小数，使用透明背景
+            QString value_str = QString::number(value, 'f', 4);
+            // 计算文本矩形位置，确保不超出pixmap边界
+            int text_y = y;
+            if (i == 0) {
+                // 第一个标签（最大值），确保文本不超出上边界
+                text_y = 10;
+            } else if (i == segments) {
+                // 最后一个标签（最小值），确保文本不超出下边界
+                text_y = color_bar_height - 10;
+            }
+            // 确保数值单独清晰地显示在颜色条右侧，使用完整的标签区域宽度
+            QRect text_rect(color_bar_width + 5, text_y - 10, label_area_width - 5, 20);
+            painter.drawText(text_rect, Qt::AlignLeft | Qt::AlignVCenter, value_str);
+        }
+        
+        // Convert to QPixmap
+        QPixmap pixmap = QPixmap::fromImage(color_table);
+        
+        // Create a QLabel to display the color table
+        m_color_table_label->setPixmap(pixmap);
+        m_color_table_label->setFixedSize(pixmap.size());
+        // 重置样式表，只保留透明背景，并将文本颜色改为白色
+        m_color_table_label->setStyleSheet(
+            "QLabel { "
+            "    background-color: transparent; "
+            "    color: white; "
+            "    font-size: 8px; "
+            "    padding: 0px; "
+            "    border-radius: 0px; "
+            "}"
+        );
+        
+        // Set text with min and max values
+        QString text = QString("Min: %.2f - Max: %.2f")
+                       .arg(model_info.min_value)
+                       .arg(model_info.max_value);
+        m_color_table_label->setToolTip(text);
+        
+        // Update position
+        update_color_table_position();
+        
+        // Show the label
+        m_color_table_label->setVisible(true);
     }
 
     void Window::setup_view_menu()
@@ -415,6 +539,21 @@ namespace Amazing
             }
         });
         
+        // Create color table label
+        m_color_table_label = new QLabel(m_qvtk_widget);
+        m_color_table_label->setStyleSheet(
+            "QLabel { "
+            "    background-color: rgba(0, 0, 0, 0.7); "
+            "    color: white; "
+            "    font-size: 8px; "
+            "    padding: 5px; "
+            "    border-radius: 3px; "
+            "}"
+        );
+        m_color_table_label->setVisible(false);
+        // Install event filter to handle mouse events for color table dragging
+        m_color_table_label->installEventFilter(this);
+        
         // Render window
         m_render_window->Render();
     }
@@ -579,9 +718,77 @@ namespace Amazing
             {
                 update_operation_label_position();
                 update_current_operation_label_position();
+                // Update color table size when window is resized
+                if (m_current_model_index >= 0 && m_current_model_index < static_cast<int>(m_models.size())) {
+                    update_color_table(m_models[m_current_model_index]);
+                }
             }
         }
         
+        // Handle color table drag events
+        else if (obj == m_color_table_label)
+        {
+            if (event->type() == QEvent::MouseButtonPress)
+            {
+                QMouseEvent* mouse_event = dynamic_cast<QMouseEvent*>(event);
+                if (mouse_event && mouse_event->button() == Qt::LeftButton)
+                {
+                    // Start dragging
+                    m_color_table_dragging = true;
+                    m_color_table_drag_start = mouse_event->globalPos();
+                    m_color_table_offset = m_color_table_label->pos();
+                    m_color_table_label->setCursor(Qt::ClosedHandCursor);
+                    return true;
+                }
+            }
+            else if (event->type() == QEvent::MouseMove)
+            {
+                if (m_color_table_dragging)
+                {
+                    QMouseEvent* mouse_event = dynamic_cast<QMouseEvent*>(event);
+                    if (mouse_event)
+                    {
+                        // Calculate new position
+                        QPoint delta = mouse_event->globalPos() - m_color_table_drag_start;
+                        QPoint new_pos = m_color_table_offset + delta;
+                        
+                        // Ensure the color table stays within the parent widget bounds
+                        new_pos.setX(qMax(0, qMin(new_pos.x(), m_qvtk_widget->width() - m_color_table_label->width())));
+                        new_pos.setY(qMax(0, qMin(new_pos.y(), m_qvtk_widget->height() - m_color_table_label->height())));
+                        
+                        // Move the color table
+                        m_color_table_label->move(new_pos);
+                        return true;
+                    }
+                }
+            }
+            else if (event->type() == QEvent::MouseButtonRelease)
+            {
+                if (m_color_table_dragging)
+                {
+                    // End dragging
+                    m_color_table_dragging = false;
+                    m_color_table_label->setCursor(Qt::ArrowCursor);
+                    return true;
+                }
+            }
+            else if (event->type() == QEvent::Enter)
+            {
+                // Change cursor when hovering over color table
+                m_color_table_label->setCursor(Qt::OpenHandCursor);
+                return true;
+            }
+            else if (event->type() == QEvent::Leave)
+            {
+                // Reset cursor when leaving color table
+                if (!m_color_table_dragging)
+                {
+                    m_color_table_label->setCursor(Qt::ArrowCursor);
+                }
+                return true;
+            }
+        }
+
         // Call base class event filter
         return QMainWindow::eventFilter(obj, event);
     }
@@ -595,6 +802,15 @@ namespace Amazing
                 m_qvtk_widget->width() - m_operation_label->width() - 10, 
                 m_qvtk_widget->height() - m_operation_label->height() - 10
             );
+        }
+    }
+    
+    void Window::update_color_table_position()
+    {
+        // Update color table label position to always be at the top-left corner
+        if (m_color_table_label && m_qvtk_widget->isVisible())
+        {
+            m_color_table_label->move(10, 50); // 向下移动颜色表格
         }
     }
     
@@ -1059,6 +1275,19 @@ namespace Amazing
         file_menu->addAction(exit_action);
     }
 
+    void Window::setup_compute_menu()
+    {
+        // Create Compute menu
+        QMenu* compute_menu = menuBar()->addMenu("Compute");
+        
+        // Create Cloudify action
+        QAction* cloudify_action = new QAction("Cloudify");
+        cloudify_action->setStatusTip("Convert selected mesh to point cloud");
+        connect(cloudify_action, &QAction::triggered, this, &Window::cloudify_model);
+        
+        compute_menu->addAction(cloudify_action);
+    }
+
     void Window::setup_sidebar()
     {
         // 创建一个新的QSplitter作为中央组件
@@ -1102,6 +1331,10 @@ namespace Amazing
         separator2->setFrameShape(QFrame::HLine);
         separator2->setFrameShadow(QFrame::Sunken);
         sidebar_layout->addWidget(separator2);
+        
+        // 添加点云控制hub
+        setup_point_cloud_hub();
+        sidebar_layout->addWidget(m_point_cloud_hub);
         
         // 添加模型可见性控制按钮
         m_toggle_visibility_button = new QPushButton("Hide Model");
@@ -1224,6 +1457,13 @@ namespace Amazing
         model_info.num_vertices = poly_data->GetNumberOfVerts();
         model_info.num_lines = poly_data->GetNumberOfLines();
         model_info.num_polygons = poly_data->GetNumberOfPolys();
+        model_info.is_point_cloud = false;
+        model_info.min_value = 0.0;
+        model_info.max_value = 0.0;
+        model_info.lower_threshold = 0.0;
+        model_info.upper_threshold = 0.0;
+        model_info.original_poly_data = nullptr;
+        model_info.filtered_poly_data = nullptr;
 
         m_models.push_back(model_info);
         add_model_to_list(model_info);
@@ -1312,6 +1552,13 @@ namespace Amazing
         model_info.num_vertices = poly_data->GetNumberOfVerts();
         model_info.num_lines = poly_data->GetNumberOfLines();
         model_info.num_polygons = poly_data->GetNumberOfPolys();
+        model_info.is_point_cloud = false;
+        model_info.min_value = 0.0;
+        model_info.max_value = 0.0;
+        model_info.lower_threshold = 0.0;
+        model_info.upper_threshold = 0.0;
+        model_info.original_poly_data = nullptr;
+        model_info.filtered_poly_data = nullptr;
 
         m_models.push_back(model_info);
         add_model_to_list(model_info);
@@ -1388,6 +1635,20 @@ namespace Amazing
                 }
                 item->setText(item_text);
             }
+            
+            // 更新点云控制hub的可见性
+            update_point_cloud_hub_visibility();
+            
+            // 控制颜色表格的显示
+            if (model.is_point_cloud)
+            {
+                update_color_table(model);
+            }
+            else
+            {
+                if (m_color_table_label)
+                    m_color_table_label->setVisible(false);
+            }
         }
         else
         {
@@ -1395,6 +1656,13 @@ namespace Amazing
             m_model_info_label->setText("No model selected");
             m_toggle_visibility_button->setEnabled(false);
             m_delete_model_button->setEnabled(false);
+            
+            // 更新点云控制hub的可见性
+            update_point_cloud_hub_visibility();
+            
+            // 隐藏颜色表格
+            if (m_color_table_label)
+                m_color_table_label->setVisible(false);
         }
     }
 
@@ -1459,5 +1727,127 @@ namespace Amazing
 
         // 更新标签内容
         m_model_info_label->setText(info_text);
+    }
+
+    void Window::cloudify_model()
+    {
+        // Check if a model is selected
+        if (m_current_model_index < 0 || m_current_model_index >= static_cast<int>(m_models.size()))
+        {
+            statusBar()->showMessage("No model selected to cloudify.");
+            return;
+        }
+
+        // Get current model info
+        const ModelInfo& original_model = m_models[m_current_model_index];
+        
+        // Get the actor's mapper and input data
+        vtkActor* actor = original_model.actor;
+        if (!actor || !actor->GetMapper())
+        {
+            statusBar()->showMessage("Failed to get model data.");
+            return;
+        }
+
+        vtkPolyDataMapper* mapper = vtkPolyDataMapper::SafeDownCast(actor->GetMapper());
+        if (!mapper)
+        {
+            statusBar()->showMessage("Failed to get model mapper.");
+            return;
+        }
+
+        vtkPolyData* original_poly_data = vtkPolyData::SafeDownCast(mapper->GetInput());
+        if (!original_poly_data)
+        {
+            statusBar()->showMessage("Failed to get model poly data.");
+            return;
+        }
+
+        // Create a new polydata for the point cloud
+        vtkSmartPointer<vtkPolyData> point_cloud = vtkSmartPointer<vtkPolyData>::New();
+        
+        // Copy points from original model
+        vtkSmartPointer<vtkPoints> points = vtkSmartPointer<vtkPoints>::New();
+        points->DeepCopy(original_poly_data->GetPoints());
+        point_cloud->SetPoints(points);
+        
+        // Create vertices for each point (no cells, just points)
+        vtkSmartPointer<vtkCellArray> vertices = vtkSmartPointer<vtkCellArray>::New();
+        for (vtkIdType i = 0; i < points->GetNumberOfPoints(); ++i)
+        {
+            vertices->InsertNextCell(1);
+            vertices->InsertCellPoint(i);
+        }
+        point_cloud->SetVerts(vertices);
+
+        // Create a new actor for the point cloud
+        vtkSmartPointer<vtkPolyDataMapper> point_mapper = vtkSmartPointer<vtkPolyDataMapper>::New();
+        point_mapper->SetInputData(point_cloud);
+
+        vtkSmartPointer<vtkActor> point_actor = vtkSmartPointer<vtkActor>::New();
+        point_actor->SetMapper(point_mapper);
+        point_actor->SetVisibility(true);
+        
+        // Make point cloud more visible (larger points)
+        vtkProperty* property = point_actor->GetProperty();
+        if (property)
+        {
+            property->SetPointSize(2.0);
+        }
+
+        // Add the new actor to the renderer
+        m_renderer->AddActor(point_actor);
+
+        // Update rendering
+        m_render_window->Render();
+
+        // Create model info for the point cloud
+        ModelInfo cloud_info;
+        
+        // Create filename with "_cloudify" suffix
+        QFileInfo original_file_info(original_model.filename);
+        QString base_name = original_file_info.baseName();
+        QString suffix = original_file_info.completeSuffix();
+        cloud_info.filename = base_name + "_cloudify." + suffix;
+        
+        // Use original file path but with new filename
+        QFileInfo original_path_info(original_model.filepath);
+        cloud_info.filepath = original_path_info.path() + "/" + cloud_info.filename;
+        
+        cloud_info.actor = point_actor;
+        cloud_info.num_points = point_cloud->GetNumberOfPoints();
+        cloud_info.num_cells = point_cloud->GetNumberOfCells();
+        cloud_info.num_vertices = point_cloud->GetNumberOfVerts();
+        cloud_info.num_lines = point_cloud->GetNumberOfLines();
+        cloud_info.num_polygons = point_cloud->GetNumberOfPolys();
+        
+        // Set as point cloud
+        cloud_info.is_point_cloud = true;
+        
+        // Save original and filtered poly data
+        cloud_info.original_poly_data = point_cloud;
+        cloud_info.filtered_poly_data = vtkSmartPointer<vtkPolyData>::New();
+        cloud_info.filtered_poly_data->DeepCopy(point_cloud);
+        
+        // Generate random values for each point
+        generate_random_values(cloud_info);
+        
+        // Apply color mapping
+        apply_color_mapping(cloud_info);
+
+        // Add to models list and update UI
+        m_models.push_back(cloud_info);
+        add_model_to_list(cloud_info);
+
+        // Select the new point cloud in the list
+        int new_index = m_models.size() - 1;
+        m_model_list_widget->setCurrentRow(new_index);
+        m_current_model_index = new_index;
+        
+        // Update UI
+        m_toggle_visibility_button->setEnabled(true);
+        m_delete_model_button->setEnabled(true);
+        
+        statusBar()->showMessage("Model cloudified successfully.");
     }
 }
